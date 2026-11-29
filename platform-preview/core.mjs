@@ -211,12 +211,17 @@ export function simulateSubmission(request,sessionCache=new Map()) {
   if (!Number.isInteger(request.input_revision) || request.input_revision!==request.submission_revision) return deny("INPUT_SNAPSHOT_STALE");
   if (!request.idempotency_key) return deny("IDEMPOTENCY_KEY_REQUIRED");
   // Cache is memory-only; this is not a real CASE idempotency guarantee.
-  if (sessionCache.has(request.idempotency_key)) return {...sessionCache.get(request.idempotency_key),replayed:true};
+  const fingerprint=JSON.stringify({service_id:route.service_id,entry_mode:route.entry_mode,space_id:route.selected_space_id,purpose_id:route.selected_purpose_id,input:request.input,input_revision:request.input_revision});
+  const cached=sessionCache.get(request.idempotency_key);
+  if (cached) {
+    if (cached.fingerprint!==fingerprint) return deny("IDEMPOTENCY_PAYLOAD_CONFLICT");
+    return {...cached.result,replayed:true};
+  }
   const result={ok:true,code:"SIMULATION_ACCEPTED",synthetic_ref:"SIM_ONLY_"+String(sessionCache.size+1).padStart(3,"0"),
     recorded_service_id:route.service_id,input_revision:request.input_revision,
     case_created:false,real_case_ref:null,payment_processed:false,
     ai_executed:false,result_generated:false,replayed:false,mode:"DESIGN_SIMULATION"};
-  sessionCache.set(request.idempotency_key,result);
+  sessionCache.set(request.idempotency_key,{fingerprint,result});
   return result;
 }
 export function productionPreflight({service_id,source_approved=false,master_approved=false}={}) {
